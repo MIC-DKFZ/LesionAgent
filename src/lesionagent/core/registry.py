@@ -230,14 +230,19 @@ class LesionRegistry:
         return out
 
     @classmethod
-    def load(cls, study: Study, in_dir) -> "LesionRegistry":
-        d = json.loads((Path(in_dir) / "registry.json").read_text())
+    def from_dict(cls, study: Study, d: dict) -> "LesionRegistry":
+        """The lesions and judgements of `to_dict`; the label maps stay empty."""
         reg = cls(study)
         for l in d["lesions"]:
-            f = {int(k): Finding(**v) for k, v in l.pop("findings").items()}
-            reg.lesions[l["id"]] = Lesion(**l, findings=f)
+            f = {int(k): Finding(**v) for k, v in l["findings"].items()}
+            reg.lesions[l["id"]] = Lesion(**{**l, "findings": f})
         reg.judgements = {int(k): VisitJudgement(**v) for k, v in d.get("judgements", {}).items()}
         reg.next_id = int(d.get("next_id", max(reg.lesions, default=0) + 1))
+        return reg
+
+    @classmethod
+    def load(cls, study: Study, in_dir) -> "LesionRegistry":
+        reg = cls.from_dict(study, json.loads((Path(in_dir) / "registry.json").read_text()))
         for vis in study.visits:
             p = Path(in_dir) / "masks" / f"{vis.case_id}.nii.gz"
             if p.exists():

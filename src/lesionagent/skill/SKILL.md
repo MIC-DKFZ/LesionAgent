@@ -157,14 +157,28 @@ Detection has three parts: **models propose, you read the scan, nnInteractive se
    sharp margins, solid, clearly separate, easy to measure again; < 0.4 = do not use as target) and flags. RECIST:
    targets are the largest lesions, representative of all involved organs, that **lend themselves to reproducible
    repeated measurements**; if the largest is not reproducible, take the next largest that is. Prefer solid over
-   cystic. Then `propose_targets` again.
+   cystic. A long axis that runs from one piece of the outline to another is not the lesion's size: fix that mask
+   first (step 4). Then `propose_targets` again.
 3. Normally take set 1 with `set_targets` (+ one-line justification per target, and non-target groups such as
    "multiple liver metastases").
-4. `recist_report`. If a visit is **decision-critical** (within ~5 mm of the PR or PD threshold, or PD only because
+4. **Check how every target is measured, at every visit**, before the report: `view_pair lesion=#` (outlines and
+   measurement lines of all visits side by side), `view lesion=# visit=vk measurement=true` for one visit.
+   - **The long axis lies on the lesion.** Both ends of the line are on the same piece of the outline, and there is
+     only lesion along it. A mask can be one component in 3D and still several pieces on the measured slice (a thin
+     strand, a neighbouring nodule or vessel, single voxels); the long axis then runs across lung or fat and is too
+     long. Remove what is not lesion (`refine_lesion` with a negative point on the stray piece, `edit_mask` `subtract` /
+     `clip` / `remove_component`) or segment the lesion again, then look again.
+   - **The same thing is measured at every visit.** The outline includes the same parts of the lesion at baseline
+     and at each follow-up. If one visit includes a part that another leaves out (an extension along the hilum or a
+     vessel, a satellite nodule, adjacent consolidation or collapsed lung), decide once whether it belongs to the
+     lesion and apply that to every visit: add it where it is missing or remove it where it was included. The long
+     axes run through the same part of the lesion in a similar direction, unless the lesion clearly changed shape.
+     A change of the sum that comes from outlining two visits differently is not a response.
+5. `recist_report`. If a visit is **decision-critical** (within ~5 mm of the PR or PD threshold, or PD only because
    of one new lesion), re-check exactly those findings: `view_pair` of the targets there (measurement lines!),
    the new lesion's images. Fix and re-run the report. If the category is unstable across valid target sets
    (stability section of the report), say so.
-5. End with the final report.
+6. End with the final report (name the targets whose masks you corrected in step 4).
 
 ## Prompting nnInteractive (`segment`, `refine_lesion`)
 - **When**: every mask that looks wrong in a view — a neighbouring structure taken along, a leak, a missing part — at

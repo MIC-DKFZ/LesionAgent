@@ -1,0 +1,11 @@
+name: lesionagent
+display_name: LesionAgent
+
+contributions:
+  commands:
+    - id: lesionagent.open
+      title: Open LesionAgent
+      python_name: lesionagent.napari._plugin:OpenStudy
+  widgets:
+    - command: lesionagent.open
+      display_name: LesionAgent

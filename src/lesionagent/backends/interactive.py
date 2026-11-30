@@ -10,6 +10,7 @@ nnInteractive expects (core/raster.py).
 from __future__ import annotations
 
 import os
+import threading
 
 import numpy as np
 
@@ -37,6 +38,7 @@ def make_local_session(model_id: str | None = None):
 class InteractiveSession:
     def __init__(self):
         self.s = make_local_session()
+        self.lock = threading.RLock()  # one image and one set of prompts: one sequence of prompts at a time
         self.image_key = None
         self.target = None
         self.shape = None

@@ -30,6 +30,8 @@ TOOL_TIMEOUT_SECONDS = 1800
 _DENIED_PERMISSIONS = ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"]
 _AGY_DATA_DIR = Path.home() / ".gemini" / "antigravity-cli"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
+_AFTER_STOP = ("The user stopped this read; it goes on here in a new conversation. What was done so far is in the "
+               "workspace: start from study_info. The user's message now:")
 _READ_GUARD_SCRIPT = """import json, pathlib, re, sys
 data = json.load(sys.stdin)
 cid = data.get("conversationId") or ""
@@ -146,6 +148,7 @@ class Session(ReadingSession):
         self._proc: asyncio.subprocess.Process | None = None
         self._with_tools = True
         self._first_turn = True
+        self._opening = ""  # the first message of the read (the task)
         self._interrupted = False
         self._conv_ids: set[str] = set()
 
@@ -194,11 +197,13 @@ class Session(ReadingSession):
             if self._proc is None:
                 await self.start(with_tools=self._with_tools)
             assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
-            content = (
-                f"{self.system_prompt()}\n\nUse only the {SERVER} MCP tools for this read.\n\n{text}"
-                if self._first_turn and self._with_tools else text
-            )
-            self._first_turn = False
+            first, self._first_turn = self._first_turn and self._with_tools, False
+            if first and self._opening:  # after a stop the CLI starts a new conversation that knows nothing of the read
+                text = f"{self._opening}\n\n{_AFTER_STOP}\n\n{text}"
+            elif first:
+                self._opening = text
+            prompt = f"{self.system_prompt()}\n\nUse only the {SERVER} MCP tools for this read.\n\n" if first else ""
+            content = prompt + text
             self._proc.stdin.write((json.dumps({"event": "user", "message": {"content": content}}) + "\n").encode())
             await self._proc.stdin.drain()
             stopped = await self._consume_turn(self._proc.stdout)

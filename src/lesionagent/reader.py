@@ -59,6 +59,21 @@ def task_text(study: Study, task: str | None = None) -> str:
     return task
 
 
+def run_info(ws: RecistWorkspace, llm: LLM, session, seconds: float, cost: float | None, finished: bool) -> dict:
+    """The settings and counts of a read (run.json)."""
+    from .backends import models
+
+    study, log = ws.study, ws.workdir / "log.jsonl"
+    return {"lesionagent": version("lesionagent"), "images": [os.path.abspath(v.path) for v in study.visits],
+            "days": [v.day for v in study.visits], "backend": llm.backend, "llm": llm.label,
+            "model": (session.observed_model if session else None) or llm.model, "effort": llm.effort,
+            "models": dict(models.VERSIONS), "seconds": round(seconds, 1),
+            "tool_calls": sum(1 for _ in open(log)) if log.exists() else 0,
+            "model_calls": ws.n_model_calls, "questions": len(ws.questions),
+            "cost_usd": None if cost is None else round(cost, 2),
+            "finished": finished, "usage_limit": bool(session and session.limit_hit)}  # fmt: skip
+
+
 def _short(d: dict, n=160) -> str:
     s = json.dumps(d, default=str)
     return s if len(s) <= n else s[:n] + "..."
@@ -128,21 +143,11 @@ def read(study: Study, out=None, *, task: str | None = None, llm: LLM | None = N
     try:
         asyncio.run(go())
     finally:
-        from .backends import models
-
         try:
             ws.save()
         except Exception as e:  # noqa: BLE001
             log(f"save failed: {e}")
-        model = sessions[0].observed_model if sessions else None
-        run = {"lesionagent": version("lesionagent"), "images": [os.path.abspath(v.path) for v in study.visits],
-               "days": [v.day for v in study.visits], "backend": llm.backend, "llm": llm.label,
-               "model": model or llm.model, "effort": llm.effort,
-               "models": dict(models.VERSIONS), "seconds": round(time.time() - t0, 1),
-               "tool_calls": sum(1 for _ in open(out / "log.jsonl")) if (out / "log.jsonl").exists() else 0,
-               "model_calls": ws.n_model_calls, "questions": len(ws.questions),
-               "cost_usd": None if last["cost"] is None else round(last["cost"], 2),
-               "finished": last["finished"], "usage_limit": bool(sessions and sessions[0].limit_hit)}  # fmt: skip
+        run = run_info(ws, llm, sessions[0] if sessions else None, time.time() - t0, last["cost"], last["finished"])
         (out / "run.json").write_text(json.dumps(run, indent=2))
         (out / "summary.md").write_text(last["text"] + "\n")
         log("\nRUN " + json.dumps(run))

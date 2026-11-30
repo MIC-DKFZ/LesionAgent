@@ -301,6 +301,8 @@ def _release_memory() -> None:
 
 
 def call_tool(ws: RecistWorkspace, name: str, args: dict | None) -> ToolOutput:
+    if hasattr(ws, "call_tool"):  # the workspace lives in another process (the napari app): the call runs there
+        return ws.call_tool(name, args)
     args = args or {}
     spec = TOOLS_BY_NAME.get(name)
     phase = phase_of(ws, spec, args)

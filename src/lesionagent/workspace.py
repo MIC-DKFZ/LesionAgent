@@ -14,6 +14,7 @@ import json
 import threading
 import time
 import traceback
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -862,10 +863,10 @@ class RecistWorkspace:
             snap = ""
             if given:
                 p, snap = self._snap_to_nodule(vis, p)
-            s = self._ni(vis)
-            s.start(None)
-            self.activity(f"nnInteractive point at {vis.name} {p}", model="nninteractive", visit=vis.index)
-            mask = s.point(p, True)
+            with self._ni(vis) as s:
+                s.start(None)
+                self.activity(f"nnInteractive point at {vis.name} {p}", model="nninteractive", visit=vis.index)
+                mask = s.point(p, True)
             info = {"mode": "nninteractive_point", "snap": snap}
         else:
             raise AgentError("method must be 'longitrack' or 'nninteractive'")
@@ -926,10 +927,10 @@ class RecistWorkspace:
                           "preview corrected corners; if it fits, call segment with the same box and preview=false.",
                           [self._png(rgb, "box_preview")])  # fmt: skip
         t0 = time.time()
-        s = self._ni(vis)
-        s.start(None)
-        self.activity(f"nnInteractive box at {vis.name} {plane}", model="nninteractive", visit=vis.index)
-        mask = s.bbox(c1, c2, True)
+        with self._ni(vis) as s:
+            s.start(None)
+            self.activity(f"nnInteractive box at {vis.name} {plane}", model="nninteractive", visit=vis.index)
+            mask = s.bbox(c1, c2, True)
         self.n_model_calls += 1
         if not mask.any():
             return Result(f"nninteractive returned an EMPTY mask for the box in {plane} ({vis.name}): check the "
@@ -952,17 +953,21 @@ class RecistWorkspace:
 
     def _click(self, vis, p):
         """One positive nnInteractive click on an empty session (second opinions)."""
-        s = self._ni(vis)
-        s.start(None)
-        return s.point(p, True)
+        with self._ni(vis) as s:
+            s.start(None)
+            return s.point(p, True)
 
+    @contextmanager
     def _ni(self, vis):
+        """The nnInteractive session with the image of this visit, for one sequence of prompts. The session holds one
+        image and one set of prompts, and tool calls can run in parallel: the next sequence waits."""
         from .backends import models
 
         s = models.get("nninteractive")
-        vol = self._vol(vis)
-        s.set_image(str(vis.path), vol.data, vol.spacing)
-        return s
+        with s.lock:
+            vol = self._vol(vis)
+            s.set_image(str(vis.path), vol.data, vol.spacing)
+            yield s
 
     def refine_lesion(self, lesion, visit=None, points=None, scribbles=None, undo=False) -> Result:
         """nnInteractive correction of an existing mask. points: [{"point": [z,y,x], "positive": bool}];
@@ -990,33 +995,33 @@ class RecistWorkspace:
             scs.append((q, bool(sc.get("positive", True))))
         if not pts and not scs:
             raise AgentError("give points and/or scribbles (or undo=true)")
-        s = self._ni(vis)
-        s.start(cur)
-        before = int(cur.sum())
-        mask = cur
-        vol = self._vol(vis)
-        lab = self.registry.label_map(vis)
-        self.activity(f"nnInteractive refine #{l.id} at {vis.name}: {len(pts)} points, {len(scs)} scribbles",
-                      model="nninteractive", visit=vis.index)  # fmt: skip
-        diag = []
-        for p, pos in pts:
-            prev = mask
-            mask = s.point(p, pos)
-            diag.append(f"{'+' if pos else '-'}point {p}: {'inside' if prev[tuple(p)] else 'outside'} the mask, "
-                        f"HU {float(vol.data[tuple(p)]):.0f}; {_delta(prev, mask)}"
-                        + _prompt_warning(pos, bool(prev[tuple(p)]), 1.0 if prev[tuple(p)] else 0.0))  # fmt: skip
-        for q, pos in scs:
-            prev = mask
-            mask, line = s.scribble_line(q, pos)
-            idx = tuple(line.T)
-            inside = float(np.mean(prev[idx])) if len(line) else 0.0
-            hu = np.percentile(vol.data[idx], (5, 50, 95)) if len(line) else (np.nan,) * 3
-            plane, index = raster.infer_plane(q)
-            other = sorted({int(i) for i in np.unique(lab[idx])} - {0, l.id})
-            diag.append(f"{'+' if pos else '-'}scribble in {'zyx'[plane]} = {index} ({len(line)} px): {inside:.0%} "
-                        f"inside the mask, HU along it {hu[1]:.0f} (5-95%: {hu[0]:.0f} to {hu[2]:.0f})"
-                        + (f", crosses lesions {other}" if other else "") + f"; {_delta(prev, mask)}"
-                        + _prompt_warning(pos, inside > 0, inside))  # fmt: skip
+        with self._ni(vis) as s:
+            s.start(cur)
+            before = int(cur.sum())
+            mask = cur
+            vol = self._vol(vis)
+            lab = self.registry.label_map(vis)
+            self.activity(f"nnInteractive refine #{l.id} at {vis.name}: {len(pts)} points, {len(scs)} scribbles",
+                          model="nninteractive", visit=vis.index)  # fmt: skip
+            diag = []
+            for p, pos in pts:
+                prev = mask
+                mask = s.point(p, pos)
+                diag.append(f"{'+' if pos else '-'}point {p}: {'inside' if prev[tuple(p)] else 'outside'} the mask, "
+                            f"HU {float(vol.data[tuple(p)]):.0f}; {_delta(prev, mask)}"
+                            + _prompt_warning(pos, bool(prev[tuple(p)]), 1.0 if prev[tuple(p)] else 0.0))  # fmt: skip
+            for q, pos in scs:
+                prev = mask
+                mask, line = s.scribble_line(q, pos)
+                idx = tuple(line.T)
+                inside = float(np.mean(prev[idx])) if len(line) else 0.0
+                hu = np.percentile(vol.data[idx], (5, 50, 95)) if len(line) else (np.nan,) * 3
+                plane, index = raster.infer_plane(q)
+                other = sorted({int(i) for i in np.unique(lab[idx])} - {0, l.id})
+                diag.append(f"{'+' if pos else '-'}scribble in {'zyx'[plane]} = {index} ({len(line)} px): {inside:.0%} "
+                            f"inside the mask, HU along it {hu[1]:.0f} (5-95%: {hu[0]:.0f} to {hu[2]:.0f})"
+                            + (f", crosses lesions {other}" if other else "") + f"; {_delta(prev, mask)}"
+                            + _prompt_warning(pos, inside > 0, inside))  # fmt: skip
         self.n_model_calls += 1
         prov = (self.registry.finding(l.id, vis).provenance + "+nninteractive").strip("+")
         info, _, m = self._write_mask(l, vis, mask, undo=cur, provenance=prov)

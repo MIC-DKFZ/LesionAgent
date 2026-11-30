@@ -3,13 +3,15 @@
   lesionagent run --images bl.nii.gz fu1.nii.gz fu2.nii.gz --days 0 63 126 [--out DIR]
                   [--model opus] [--effort high] [--llm-url URL] [--api-key-file FILE] [--config FILE]
   lesionagent run --images ct.nii.gz --task lesions
+  lesionagent napari --images bl.nii.gz fu1.nii.gz --days 0 63 [--resume DIR]
   lesionagent setup [--skip-models] [--skip-llm]
 
 `run` reads one patient: CT volumes in chronological order, baseline first. It prints a readable log and writes
 the report, the lesion registry with one label map per visit, every image the agent saw and the full transcript to
 the output folder (default ./runs/<time>). Without --task it is the full RECIST 1.1 read; --task gives another task,
-e.g. `lesions`: find and segment every lesion of one scan. `setup` checks the GPU, downloads all model weights and
-tests the LLM.
+e.g. `lesions`: find and segment every lesion of one scan. `napari` opens the same read as a reading application
+(needs `pip install "lesionagent[napari]"`); `--resume` loads the lesions of an earlier read. `setup` checks the GPU,
+downloads all model weights and tests the LLM.
 """
 
 from __future__ import annotations
@@ -83,6 +85,22 @@ def cmd_run(a) -> int:
     return 0
 
 
+def cmd_napari(a) -> int:
+    try:
+        import napari
+
+        from .napari import launch
+    except ImportError as e:
+        raise RuntimeError(f'the napari app is not installed ({e}): pip install "lesionagent[napari]"') from None
+    llm = {"backend": a.backend, "model": a.model, "effort": a.effort, "url": a.llm_url, "api_key_file": a.api_key_file}
+    if a.images or a.resume:
+        launch(a.images, a.days, a.out, a.resume, llm=llm, task=a.task)
+    else:  # no study yet: napari with the plugin's form to choose one
+        napari.Viewer(title="LesionAgent").window.add_plugin_dock_widget("lesionagent", "LesionAgent")
+        napari.run()
+    return 0
+
+
 def cmd_setup(a) -> int:
     from .check import setup
 
@@ -95,13 +113,18 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="lesionagent", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run", help="read one patient")
-    r.add_argument("--images", nargs="+", required=True, help="CT volumes in chronological order, baseline first")
-    r.add_argument("--days", nargs="+", type=int, help="days from baseline, one per image (e.g. 0 63 126)")
-    r.add_argument("--out", help="output folder (default ./runs/<time>)")
-    r.add_argument("--task", help=f"another task than the full RECIST 1.1 read: {', '.join(tasks.names())}, "
-                                  "a text file, or the text itself")  # fmt: skip
-    _llm_args(r)
+    for name, text in (("run", "read one patient"), ("napari", "read one patient in the napari app")):
+        r = sub.add_parser(name, help=text)
+        r.add_argument("--images", nargs="+", required=name == "run",
+                       help="CT volumes in chronological order, baseline first")  # fmt: skip
+        r.add_argument("--days", nargs="+", type=int, help="days from baseline, one per image (e.g. 0 63 126)")
+        r.add_argument("--out", help="output folder (default ./runs/<time>)")
+        r.add_argument("--task", help=f"another task than the full RECIST 1.1 read: {', '.join(tasks.names())}, "
+                                      "a text file, or the text itself")  # fmt: skip
+        if name == "napari":
+            r.add_argument("--resume", help="output folder of an earlier read: load its lesions (and, without "
+                                            "--images, its scans)")  # fmt: skip
+        _llm_args(r)
     s = sub.add_parser("setup", help="check the GPU, download the model weights, test the LLM")
     s.add_argument("--skip-models", action="store_true", help="do not download and load the model weights")
     s.add_argument("--skip-llm", action="store_true", help="do not send a test message to the LLM")
@@ -114,7 +137,7 @@ def main(argv=None) -> int:
 
     try:
         config.load(a.config)  # before any model or the LLM is chosen
-        return cmd_run(a) if a.cmd == "run" else cmd_setup(a)
+        return {"run": cmd_run, "napari": cmd_napari, "setup": cmd_setup}[a.cmd](a)
     except (LLMError, FileNotFoundError, FileExistsError, ValueError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
     except ClaudeSDKError as e:

@@ -1,6 +1,6 @@
 [project]
 name = "lesionagent"
-version = "0.1.0"
+version = "0.2.0"
 description = "LesionAgent: an LLM agent that reads longitudinal CT end to end, from the images to the RECIST 1.1 response, with 3D foundation models as tools"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
@@ -32,6 +32,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+napari = ["napari[pyqt6]>=0.9", "markdown"]
 
 [project.urls]
 homepage = "https://github.com/MIC-DKFZ/LesionAgent"
@@ -41,6 +42,9 @@ paper = "https://arxiv.org/abs/2611.27876"
 [project.scripts]
 lesionagent = "lesionagent.cli:main"
 
+[project.entry-points."napari.manifest"]
+lesionagent = "lesionagent.napari:napari.yaml"
+
 [build-system]
 requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
@@ -49,7 +53,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-lesionagent = ["skill/*.md", "skill/reference/*.md", "tasks/*.md"]
+lesionagent = ["skill/*.md", "skill/reference/*.md", "tasks/*.md", "napari/napari.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

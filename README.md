@@ -5,17 +5,19 @@
 [![arXiv](https://img.shields.io/badge/arXiv-2611.27876-B31B1B.svg)](https://arxiv.org/abs/2611.27876)&#160;
 [![GitHub](https://img.shields.io/badge/GitHub-LesionAgent-181717?logo=github&logoColor=white)](https://github.com/MIC-DKFZ/LesionAgent)&#160;
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)&#160;
-[![napari](https://badgen.net/badge/napari/coming%20soon/grey?icon=https://raw.githubusercontent.com/napari/napari/8b74cdfb205338a20a2e63dcbba048007ecd2309/src/napari/resources/logos/gradient-plain-light.svg)](#napari-app)
+[![napari](https://badgen.net/badge/napari/app/80d1ff?icon=https://raw.githubusercontent.com/napari/napari/8b74cdfb205338a20a2e63dcbba048007ecd2309/src/napari/resources/logos/gradient-plain-light.svg)](#napari-app)
 
 </div>
 
-<img src="documentation/assets/LesionAgentTeaser.png" alt="LesionAgent overview"/>
+<img src="documentation/assets/LesionAgentLogo.png" alt="LesionAgent logo"/>
 
 This repository contains the official implementation of our paper:
 
 ### **LesionAgent: Training-Free Agentic Tumor Tracking and Response Assessment in Longitudinal CT**
 
 LesionAgent is an **LLM agent that reads a cancer patient's CT scans end to end**, from the images to the RECIST 1.1 response at every visit, **without any task-specific training**. It operates frozen **3D foundation models as tools**, acts in 3D through **coordinate-labelled views**, remembers every lesion across visits in a **lesion registry**, **verifies every model output** it relies on, and leaves every number to a **deterministic guideline engine**. On a **single scan** it finds, segments and measures the lesions, and the task can be changed in plain text. The harness is **model-agnostic**: it runs with Claude or with an open-weight LLM that can stay inside the hospital.
+
+<img src="documentation/assets/LesionAgentTeaser.png" alt="LesionAgent overview"/>
 
 > **Authors**: Maximilian Rokuss, Jeya Maria Jose Valanarasu, Alejandro Lozano, Benjamin Hamm, Yannick Kirchhoff, Fabian Isensee, Klaus Maier-Hein  
 > **Paper**: [![arXiv](https://img.shields.io/badge/arXiv-2611.27876-B31B1B.svg)](https://arxiv.org/abs/2611.27876)
@@ -24,6 +26,7 @@ LesionAgent is an **LLM agent that reads a cancer patient's CT scans end to end*
 
 ## 📰 News
 
+- **12/2026**: 🖥️ The [napari reading app](#napari-app) is released: read together with the agent, with any LLM
 - **11/2026**: 🚀 Code released: the harness with the 18 tools, the RECIST skill, the guideline engine, a CLI and a Python API
 - **11/2026**: 📄 Preprint released on [arXiv](https://arxiv.org/abs/2611.27876)!
 
@@ -59,18 +62,8 @@ At baseline, VoxTell proposes lesion candidates and the agent accepts or rejects
 - 🧊 **Training-free**: frozen 3D foundation models as tools, no task-specific training. All tools run on a single 24 GB GPU.
 - 🔎 **One scan or many**: on a single scan, LesionAgent finds, segments and measures the lesions. On 436 lung screening CTs it measured nodules as closely as the radiologists agree with each other and reported fewer false positives, but found fewer nodules.
 - 🧾 **Every number traceable**: a deterministic guideline engine computes every measurement and RECIST 1.1 category from the lesion masks, and every lesion, tool call and decision behind the response stays visible.
-- 🩺 **Clinician in the loop**: read fully automatically, or together with the clinician in the [napari app](#napari-app) (coming soon).
+- 🩺 **Clinician in the loop**: read fully automatically, or together with the clinician in the [napari app](#napari-app).
 - 📈 **Strong results**: on four public longitudinal CT datasets, LesionAgent tracks more lesions and measures them more accurately than every automatic baseline. See the [paper](https://arxiv.org/abs/2611.27876) for all results.
-
----
-
-<a id="napari-app"></a>
-
-## 🖥️ The napari Reading App
-
-🚧 **Coming soon.** LesionAgent comes with a reading app for [napari](https://napari.org/) that works with any LLM. The clinician watches the read live and sees every lesion, tool call and number behind the response, answers the agent's questions (e.g. which target set to use when two valid sets give different responses) and can correct any decision. The RECIST report updates from the registry after every change.
-
-<img src="documentation/assets/LesionAgentNapari.png" alt="LesionAgent in napari"/>
 
 ---
 
@@ -157,6 +150,34 @@ These are the versions used in the paper, with Claude Opus 5.5 at high effort an
 
 ---
 
+<a id="napari-app"></a>
+
+## 🖥️ The napari Reading App
+
+LesionAgent comes with a reading app for [napari](https://napari.org/) that works with any LLM. The clinician watches the read live and sees every lesion, tool call and number behind the response, answers the agent's questions (e.g. which target set to use when two valid sets give different responses) and can correct any decision. The RECIST report updates from the registry after every change.
+
+<img src="documentation/assets/LesionAgentNapari.png" alt="LesionAgent in napari"/>
+
+```bash
+pip install "lesionagent[napari] @ git+https://github.com/MIC-DKFZ/LesionAgent.git"
+lesionagent napari --images baseline.nii.gz followup1.nii.gz followup2.nii.gz --days 0 63 126   # RECIST 1.1 read
+lesionagent napari --images ct.nii.gz --task lesions   # one scan: find, segment and measure every lesion
+```
+
+The window shows the visits side by side, the agent's log, the lesion table and the report. **Start read** starts the agent, and you can stop it and write to it at any time. On a single scan, `--task lesions` gives a live, assisted detection and segmentation of every lesion: the agent proposes, you correct.
+
+| You want to | You do |
+|---|---|
+| Move through the scans | wheel: slices, Ctrl + wheel: zoom, drag: pan. The visits move together |
+| See one lesion at every visit | double-click it in a scan, or click its row in the table |
+| Correct the agent | right-click a lesion: change its role, organ or name, reject it, or ask the agent to check it again |
+| Add a lesion the agent missed | right-click the spot and choose *Segment a lesion here* (while the agent is not running) |
+| Continue an earlier read | `lesionagent napari --resume runs/<time>` loads its scans and lesions, also from `lesionagent run` |
+
+`--task`, `--llm`, `--llm-url`, `--model` and `--effort` work as for `lesionagent run`, and the LLM can also be chosen in the window. In a napari that is already open, the app is in the Plugins menu as *LesionAgent*.
+
+---
+
 <a id="roadmap"></a>
 
 ## 🗺️ Roadmap
@@ -164,7 +185,7 @@ These are the versions used in the paper, with Claude Opus 5.5 at high effort an
 - [x] **Paper Published**: [arXiv:2611.27876](https://arxiv.org/abs/2611.27876)
 - [x] **Code Release**: the LesionAgent harness, with the lesion registry, the 18 tools, the RECIST skill and the guideline engine
 - [x] **CLI & Python API**: read any series of CT scans (NIfTI), fully automatically or with a clinician
-- [ ] **napari Reading App**: live reads with the clinician in the loop
+- [x] **napari Reading App**: live reads with the clinician in the loop, with any LLM
 - [ ] **More tasks and tools**: further lesion tasks and guidelines beyond RECIST 1.1
 
 ---
